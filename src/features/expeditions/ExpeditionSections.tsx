@@ -1,0 +1,77 @@
+import { ArrowRight, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { useOperations } from '../../app/operations';
+import { expeditionLink, operationalDate, scopedModule, type ExpeditionDetail, type ExpeditionMilestone } from '../../domain/expeditions';
+import { DataState, DataTable, Panel, Status } from '../../shared/operational-ui';
+import { ReadinessRows } from './ExpeditionUI';
+
+export function BlockersPanel({ record }: { record: ExpeditionDetail }) {
+  return <Panel title="Blockers & dependencies" aside={<span className="exp-muted">{record.blockersList.length} open</span>}>
+    {record.blockersList.length ? <ul className="exp-blockers">{record.blockersList.map(item => <li key={item.id}><div className="exp-line"><Status status={item.severity} subtle /><Status status={item.status} subtle /></div><h3>{item.title}</h3><p>{item.action}</p><dl className="exp-inline-facts"><div><dt>Source</dt><dd>{item.source} · {item.id}</dd></div><div><dt>Owner</dt><dd>{item.owner}</dd></div><div><dt>Open since</dt><dd>{operationalDate(item.since, true)}</dd></div><div><dt>Affected milestone</dt><dd>{item.milestone}</dd></div></dl><Link className="text-link" to={item.link}>Inspect source<ArrowRight size={13} aria-hidden="true" /></Link></li>)}</ul> : <DataState state="empty" title="No recorded blockers" description="No blocking prerequisite is recorded in this snapshot. Missing assessments remain unverified." />}
+  </Panel>;
+}
+export function ExpeditionTimeline({ record, compact = false }: { record: ExpeditionDetail; compact?: boolean }) {
+  const [view, setView] = useState('timeline');
+  const milestones = compact ? record.milestones.filter(item => item.timing !== 'past').slice(0, 3) : record.milestones;
+  return <Panel title={compact ? 'Next milestones' : 'Schedule & milestones'} aside={compact ? <Link className="text-link" to={expeditionLink(record.id, 'plan')}>View schedule<ArrowRight size={13} aria-hidden="true" /></Link> : <div className="exp-segmented" role="group" aria-label="Schedule view"><button type="button" aria-pressed={view === 'timeline'} onClick={() => setView('timeline')}>Timeline</button><button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button></div>}>
+    {!milestones.length ? <DataState state="empty" title="No milestones scheduled" description="Add dated milestones in the expedition plan. Undated planning notes do not establish a transport commitment." /> : view === 'list' && !compact ? <DataTable<ExpeditionMilestone> label="Expedition schedule" records={milestones} columns={[
+      { id: 'date', label: 'Date / UTC', render: item => operationalDate(item.date, item.date.includes('T')) }, { id: 'event', label: 'Event / type', render: item => <>{item.title}<small>{item.type} · {item.timing}</small></> }, { id: 'state', label: 'State', render: item => <Status status={item.status} subtle /> }, { id: 'owner', label: 'Owner / prerequisite', render: item => <>{item.owner}<small>{item.dependency}</small></> },
+    ]} /> : <ol className="exp-timeline">{milestones.map(item => <li key={item.id} className={'exp-timeline--' + item.timing}><div className="exp-timeline-date"><time dateTime={item.date}>{operationalDate(item.date)}</time><small>{item.date.includes('T') ? new Date(item.date).toISOString().slice(11, 16) + ' UTC · ' + item.timing : 'Date only · planned'}</small></div><div><div className="exp-line"><strong>{item.title}</strong><Status status={item.status} subtle /></div><p>{item.dependency}</p><small>{item.type} · {item.owner}</small></div></li>)}</ol>}
+    {!compact && <p className="exp-panel-note">All schedule times are UTC. Planned dates are distinct from recorded observations; changes require a plan review.</p>}
+  </Panel>;
+}
+function LogisticsSummary({ record }: { record: ExpeditionDetail }) {
+  return <><dl className="exp-summary-facts">{[['Cargo units', record.logistics.total], ['Ready', record.logistics.ready], ['In transit', record.logistics.inTransit], ['Delayed', record.logistics.delayed], ['Sensitive', record.logistics.sensitive]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'Unknown'}</dd></div>)}</dl><p className="exp-panel-note">{record.logistics.note}</p></>;
+}
+function TeamSection({ record }: { record: ExpeditionDetail }) {
+  const assigned = record.teams.reduce((total, team) => total + team.assigned, 0);
+  return <Panel title="Personnel participation" aside={<Link className="text-link" to={scopedModule('people', record.id, 'Personnel & Teams')}>View people<ArrowRight size={13} aria-hidden="true" /></Link>}>
+    <dl className="exp-summary-facts">{[['Assigned', record.personnel ?? 'Unknown'], ['Confirmed', record.teams.length ? record.teams.reduce((total, team) => total + team.confirmed, 0) : 'Unknown'], ['Reported', record.teams.length ? record.teams.reduce((total, team) => total + team.reported, 0) : 'Unknown'], ['Overdue', record.teams.length ? record.teams.reduce((total, team) => total + team.overdue, 0) : 'Unknown']].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    {record.teams.length ? <DataTable label="Expedition teams" records={record.teams} columns={[{ id: 'name', label: 'Team / roles', render: team => <><strong>{team.name}</strong><small>{team.roles}</small></> }, { id: 'assigned', label: 'Assigned / confirmed', render: team => team.assigned + ' / ' + team.confirmed }, { id: 'report', label: 'Reported / overdue', render: team => team.reported + ' / ' + team.overdue }, { id: 'status', label: 'Assessment', render: team => <Status status={team.status} subtle /> }, { id: 'location', label: 'Assignment / observation', render: team => team.location }]} /> : <DataState state="empty" title="No assigned personnel recorded" description="A team planning note does not assign a person. Participation and clearance come from the People & Safety module." />}
+    <p className="exp-panel-note">{assigned > 0 ? 'Team counts use distinct fixture memberships. ' : ''}Assignment is separate from physical presence. Personnel clearance criteria and restricted notes are not included in this payload.</p>
+  </Panel>;
+}
+function ResourcesSection({ record }: { record: ExpeditionDetail }) {
+  return <Panel title="Resources & allocated assets" aside={<Link className="text-link" to={scopedModule('resources', record.id, 'Inventory')}>View resources<ArrowRight size={13} aria-hidden="true" /></Link>}>
+    {record.resources.length ? <ul className="exp-resource-list">{record.resources.map(item => <li key={item.id}><div className="exp-line"><strong>{item.name}</strong><Status status={item.status} subtle /></div><p>{item.detail}</p><small>{item.allocation} · Owner: {item.owner}</small></li>)}</ul> : <DataState state="empty" title="No resource allocations recorded" description="Resource planning notes do not reserve stock or assign equipment. Confirm allocations in Resources." />}
+    <p className="exp-panel-note">Stock belongs to its recorded station or allocation. Resupply plans are not available stock; endurance is never summed across stations.</p>
+  </Panel>;
+}
+export function ActivitySection({ record, compact = false }: { record: ExpeditionDetail; compact?: boolean }) {
+  const [filter, setFilter] = useState('all');
+  const activity = record.activity.filter(item => filter === 'all' || item.type === filter).slice(0, compact ? 4 : undefined);
+  return <Panel title={compact ? 'Recent significant activity' : 'Expedition activity'} aside={compact ? <Link className="text-link" to={expeditionLink(record.id, 'activity')}>All activity<ArrowRight size={13} aria-hidden="true" /></Link> : <label><span className="sr-only">Filter expedition activity</span><select className="exp-control" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All sources</option>{['planning', 'lifecycle', 'logistics', 'safety', 'sync'].map(type => <option key={type}>{type}</option>)}</select></label>}>
+    {activity.length ? <ol className="exp-activity">{activity.map(item => <li key={item.id}><time dateTime={item.at}>{operationalDate(item.at, true)}</time><div><div className="exp-line"><strong>{item.title}</strong><Status status={item.status} subtle /></div><p>{item.detail}</p><small>{item.actor} · {item.type} · {item.entity}</small></div></li>)}</ol> : <DataState state="empty" title="No activity in this view" description="Expedition planning and lifecycle changes will appear here with their actor, time and affected record." />}
+  </Panel>;
+}
+function SafetySection({ record }: { record: ExpeditionDetail }) {
+  const { snapshot } = useOperations();
+  const issues = snapshot?.attention.filter(item => item.expeditionId === record.id && ['incident', 'check-in'].includes(item.kind)) ?? [];
+  return <Panel title="Safety & accountability" aside={<Link className="text-link" to={scopedModule('people', record.id, 'Incidents')}>Open safety workspace<ArrowRight size={13} aria-hidden="true" /></Link>}>
+    {issues.length ? <ul className="exp-resource-list">{issues.map(item => <li key={item.id}><div className="exp-line"><Status status={item.severity} /><strong>{item.title}</strong><Status status={item.status} subtle /></div><p>{item.consequence}</p><small>{item.id} · Owner: {item.owner} · Observed {operationalDate(item.observedAt, true)}</small><p>{item.nextStep}</p><Link className="text-link" to={scopedModule('people', record.id, item.kind === 'incident' ? 'Incidents' : 'Check-ins')}>Inspect source workspace<ArrowRight size={13} aria-hidden="true" /></Link></li>)}</ul> : <DataState state="empty" title="No recorded safety exceptions" description="This snapshot has no recorded incident or check-in exception. Missing observations do not establish healthy conditions." />}
+    <p className="exp-panel-note">Acknowledgement is separate from resolution. No automated rescue dispatch or communication is performed by this demo.</p>
+  </Panel>;
+}
+function OverviewSection({ record }: { record: ExpeditionDetail }) {
+  const { snapshot } = useOperations();
+  const locations = snapshot?.locations.filter(item => item.expeditionId === record.id) ?? [];
+  return <div className="exp-overview-grid"><div className="exp-stack">
+    <ExpeditionTimeline record={record} compact />
+    <Panel title="Stations & operational context" aside={<span className="exp-muted">{record.destinationNames.length} locations</span>}>
+      {locations.length ? <DataTable label="Expedition station situation" records={locations} columns={[{ id: 'location', label: 'Station', render: item => <Link className="record-link" to={scopedModule('locations', record.id) + '&location=' + item.id}>{item.name}<small>{item.type}</small></Link> }, { id: 'reported', label: 'Reported / expected', render: item => item.reported + ' / ' + item.expected }, { id: 'status', label: 'Assessment', render: item => <Status status={item.status} subtle /> }, { id: 'received', label: 'Last received', render: item => operationalDate(item.lastReceived, true) }]} /> : <ul className="exp-resource-list">{record.destinationNames.length ? record.destinationNames.map((name, index) => <li key={name}><strong>{name}</strong><p>{index === 0 ? 'Primary base' : 'Supporting destination'} · Current station assessment not supplied.</p></li>) : <li>No destination selected. Continue planning to choose a primary base.</li>}</ul>}
+    </Panel>
+    <Panel title="Personnel & logistics handoff" aside={<Link className="text-link" to={expeditionLink(record.id, 'team')}>View team<ChevronRight size={13} aria-hidden="true" /></Link>}><div className="exp-handoff"><div><strong>{record.personnel ?? 'Unplanned'} personnel</strong><p>{record.teams.length ? record.teams.reduce((total, team) => total + team.overdue, 0) + ' overdue observations · ' + record.teams.length + ' teams' : 'Participation is not yet recorded.'}</p></div><Link className="text-link" to={expeditionLink(record.id, 'logistics')}>Inspect logistics<ArrowRight size={13} aria-hidden="true" /></Link></div><LogisticsSummary record={record} /></Panel>
+    <ResourcesSection record={record} /><ActivitySection record={record} compact />
+  </div><aside className="exp-stack" aria-label="Expedition operational context"><BlockersPanel record={record} /><Panel title="Readiness by domain" aside={<Link className="text-link" to={expeditionLink(record.id, 'plan') + '?focus=readiness'}>Review<ArrowRight size={13} aria-hidden="true" /></Link>}><ReadinessRows record={record} /><p className="exp-panel-note">Fictional assessments supplied by source domains. No overall percentage or official readiness approval is inferred.</p></Panel></aside></div>;
+}
+export function ExpeditionSection({ section, record }: { section: string; record: ExpeditionDetail }) {
+  if (section === 'overview') return <OverviewSection record={record} />;
+  if (section === 'team') return <TeamSection record={record} />;
+  if (section === 'resources') return <ResourcesSection record={record} />;
+  if (section === 'safety') return <SafetySection record={record} />;
+  if (section === 'activity') return <ActivitySection record={record} />;
+  if (section === 'operations') return <div className="exp-stack"><BlockersPanel record={record} /><ExpeditionTimeline record={record} /><div className="exp-module-link"><p>Full workboard and dependency management live in Mission Operations.</p><Link className="op-button" to={scopedModule('operations', record.id, 'Workboard')}>Open scoped workboard<ArrowRight size={14} aria-hidden="true" /></Link></div></div>;
+  if (section === 'logistics') return <div className="exp-stack"><Panel title="Expedition logistics" aside={<Link className="text-link" to={scopedModule('logistics', record.id, 'Shipments')}>View shipments<ArrowRight size={13} aria-hidden="true" /></Link>}><LogisticsSummary record={record} /><div className="exp-handoff"><Status status={record.cargoStatus} /><p>{record.plan.cargoPlan || 'Cargo planning information has not been supplied.'}</p></div></Panel><BlockersPanel record={record} /><div className="exp-module-link"><p>Dispatch, custody and receipt remain in the Logistics workspace.</p><Link className="op-button" to={scopedModule('logistics', record.id, 'Cargo')}>Open expedition cargo<ArrowRight size={14} aria-hidden="true" /></Link></div></div>;
+  return <div className="exp-stack"><Panel title="Mission plan"><dl className="exp-plan-facts"><div><dt>Objective</dt><dd>{record.plan.description || 'Not recorded'}</dd></div><div><dt>Dates</dt><dd>{operationalDate(record.startDate)} → {operationalDate(record.endDate)}</dd></div><div><dt>Destinations</dt><dd>{record.destinationNames.join(' · ') || 'Not selected'}</dd></div><div><dt>Transport</dt><dd>{record.plan.transport || 'Not planned'}</dd></div><div><dt>Leadership & team</dt><dd>{record.lead || 'Lead unassigned'} · {record.plan.teamPlan || 'Team plan pending'}</dd></div><div><dt>Supplies</dt><dd>{record.plan.resourcePlan || 'Resource plan pending'}</dd></div><div><dt>Milestone notes</dt><dd>{record.plan.milestonePlan || 'Not recorded'}</dd></div></dl></Panel><ExpeditionTimeline record={record} /><div id="exp-readiness"><Panel title="Readiness review"><ReadinessRows record={record} /><p className="exp-panel-note">Missing personnel clearance checks remain explicit in the owning People module. These operational domains are fictional summaries, not the eight institutional clearance criteria. No activation threshold is configured in this frontend.</p></Panel></div></div>;
+}
